@@ -1,0 +1,25 @@
+# Dependencies
+node_modules
+
+# Build
+.next
+dist
+out
+
+# Logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# Env
+.env
+.env.*.local
+.env.local
+
+# Expo
+.expo
+.expo-shared
+
+# Mac
+.DS_Store
+

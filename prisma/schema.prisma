@@ -1,0 +1,487 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum PlanTier {
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  INSTRUCTOR
+  STAFF
+}
+
+enum ClientStatus {
+  ACTIVE
+  PAUSED
+  DELINQUENT
+  ARCHIVED
+}
+
+enum PlanType {
+  MONTHLY
+  WEEKLY
+  SESSION
+  CUSTOM
+}
+
+enum PlanStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  OVERDUE
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  WAITLISTED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  OVERRIDE
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  BANK
+  OTHER
+}
+
+enum PaymentStatus {
+  SUCCESS
+  PENDING
+  FAILED
+}
+
+enum NotificationType {
+  PAYMENT_DUE
+  CLASS_REMINDER
+  ABSENCE_FOLLOWUP
+  BROADCAST
+}
+
+enum NotificationChannel {
+  INAPP
+  EMAIL
+  PUSH
+  WEBHOOK
+  WHATSAPP_HOOK
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum FileOwnerType {
+  CLIENT
+  INSTRUCTOR
+  STAFF
+  RECEIPT
+  TENANT
+}
+
+enum NoteVisibility {
+  OWNER_MANAGER
+  OWNER_MANAGER_INSTRUCTOR
+}
+
+enum SalaryType {
+  NONE
+  FIXED
+  VARIABLE
+}
+
+enum PayoutRateType {
+  NONE
+  FIXED
+  PERCENTAGE
+}
+
+// Core models
+model Tenant {
+  id               String           @id @default(cuid())
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  name             String
+  slug             String           @unique
+  plan             PlanTier         @default(STARTER)
+  logoUrl          String?
+  themeColor       String?
+  maxClients       Int?
+  maxInstructors   Int?
+  whatsappCredits  Int?             @default(0)
+  isActive         Boolean          @default(true)
+  trialEndsAt      DateTime?
+
+  memberships      Membership[]
+  clients          Client[]
+  classTypes       ClassType[]
+  schedules        ClassSchedule[]
+  payments         Payment[]
+  notifications    Notification[]
+  files            FileObject[]
+  auditLogs        AuditLog[]
+  otpTokens        OtpToken[]
+  clientNotes      ClientNote[]
+  clientPlans      ClientPlan[]
+  enrollments      Enrollment[]
+  attendance       Attendance[]
+  notificationTemplates NotificationTemplate[]
+
+  @@index([plan])
+}
+
+model User {
+  id             String        @id @default(cuid())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  email          String?       @unique
+  phone          String?       @unique
+  name           String
+  status         UserStatus    @default(INVITED)
+  lastLoginAt    DateTime?
+
+  memberships    Membership[]
+
+  @@index([status])
+}
+
+model Membership {
+  id                    String           @id @default(cuid())
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  userId                String
+  tenantId              String
+  role                  Role
+  isPrimary             Boolean          @default(false)
+  invitedAt             DateTime?
+  acceptedAt            DateTime?
+  revokedAt             DateTime?
+
+  user                  User             @relation(fields: [userId], references: [id])
+  tenant                Tenant           @relation(fields: [tenantId], references: [id])
+  staffProfile          StaffProfile?
+  instructorProfile     InstructorProfile?
+  attendanceMarked      Attendance[]     @relation("AttendanceMarker")
+  paymentsCollected     Payment[]        @relation("PaymentCollector")
+  auditLogs             AuditLog[]
+  instructorSchedules   ClassSchedule[]  @relation("InstructorSchedules")
+  clientNotes           ClientNote[]
+
+  @@unique([userId, tenantId])
+  @@index([tenantId, role])
+}
+
+model StaffProfile {
+  id             String      @id @default(cuid())
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  membershipId   String      @unique
+  employmentType String?
+  salaryType     SalaryType  @default(NONE)
+  salaryAmount   Decimal?    @db.Decimal(10, 2)
+  joiningDate    DateTime?
+  documentsPath  String?
+
+  membership     Membership  @relation(fields: [membershipId], references: [id])
+}
+
+model InstructorProfile {
+  id                String         @id @default(cuid())
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  membershipId      String         @unique
+  bio               String?
+  certificationsPath String?
+  payoutRateType    PayoutRateType @default(NONE)
+  payoutRateValue   Decimal?       @db.Decimal(10, 2)
+
+  membership        Membership     @relation(fields: [membershipId], references: [id])
+}
+
+model Client {
+  id                 String           @id @default(cuid())
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  tenantId           String
+  name               String
+  email              String?
+  phone              String?
+  dob                DateTime?
+  emergencyContact   String?
+  status             ClientStatus     @default(ACTIVE)
+  healthNotes        String?
+  preferredContact   String?
+
+  tenant             Tenant           @relation(fields: [tenantId], references: [id])
+  plans              ClientPlan[]
+  enrollments        Enrollment[]
+  attendance         Attendance[]
+  payments           Payment[]
+  notes              ClientNote[]
+  notifications      Notification[]   @relation("ClientNotifications")
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
+model ClientNote {
+  id                  String        @id @default(cuid())
+  createdAt           DateTime      @default(now())
+  tenantId            String
+  clientId            String
+  authorMembershipId  String
+  visibility          NoteVisibility @default(OWNER_MANAGER)
+  content             String
+
+  client              Client        @relation(fields: [clientId], references: [id])
+  tenant              Tenant        @relation(fields: [tenantId], references: [id])
+  author              Membership    @relation(fields: [authorMembershipId], references: [id])
+
+  @@index([tenantId])
+}
+
+model ClientPlan {
+  id             String      @id @default(cuid())
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  tenantId       String
+  clientId       String
+  planType       PlanType
+  startDate      DateTime
+  endDate        DateTime?
+  sessionsTotal  Int?
+  sessionsUsed   Int         @default(0)
+  amountDue      Decimal     @db.Decimal(12, 2)
+  amountPaid     Decimal     @db.Decimal(12, 2) @default(0)
+  currency       String      @default("INR")
+  status         PlanStatus  @default(ACTIVE)
+  notes          String?
+
+  client         Client      @relation(fields: [clientId], references: [id])
+  tenant         Tenant      @relation(fields: [tenantId], references: [id])
+  payments       Payment[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+}
+
+model ClassType {
+  id               String          @id @default(cuid())
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  tenantId         String
+  name             String
+  description      String?
+  defaultCapacity  Int             @default(20)
+
+  tenant           Tenant          @relation(fields: [tenantId], references: [id])
+  schedules        ClassSchedule[]
+
+  @@unique([tenantId, name])
+}
+
+model ClassSchedule {
+  id                      String           @id @default(cuid())
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  tenantId                String
+  classTypeId             String
+  instructorMembershipId  String?
+  startTime               DateTime
+  endTime                 DateTime
+  recurrenceRule          String?
+  capacity                Int?
+  location                String?
+
+  tenant                  Tenant           @relation(fields: [tenantId], references: [id])
+  classType               ClassType        @relation(fields: [classTypeId], references: [id])
+  instructor              Membership?      @relation("InstructorSchedules", fields: [instructorMembershipId], references: [id])
+  enrollments             Enrollment[]
+  attendance              Attendance[]
+  notifications           Notification[]   @relation("ScheduleNotifications")
+
+  @@index([tenantId])
+  @@index([tenantId, instructorMembershipId])
+}
+
+model Enrollment {
+  id          String             @id @default(cuid())
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  scheduleId  String
+  clientId    String
+  tenantId    String
+  status      EnrollmentStatus   @default(ACTIVE)
+  autoPresent Boolean            @default(false)
+
+  schedule    ClassSchedule      @relation(fields: [scheduleId], references: [id])
+  client      Client             @relation(fields: [clientId], references: [id])
+  tenant      Tenant             @relation(fields: [tenantId], references: [id])
+
+  @@unique([scheduleId, clientId])
+  @@index([tenantId, status])
+}
+
+model Attendance {
+  id                    String         @id @default(cuid())
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  tenantId              String
+  scheduleId            String
+  clientId              String
+  date                  DateTime
+  status                AttendanceStatus
+  markedByMembershipId  String?
+  overrideReason        String?
+  metadata              Json?
+
+  schedule              ClassSchedule  @relation(fields: [scheduleId], references: [id])
+  client                Client         @relation(fields: [clientId], references: [id])
+  marker                Membership?    @relation("AttendanceMarker", fields: [markedByMembershipId], references: [id])
+  tenant                Tenant         @relation(fields: [tenantId], references: [id])
+
+  @@unique([scheduleId, clientId, date])
+  @@index([tenantId, date])
+}
+
+model Payment {
+  id                      String        @id @default(cuid())
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+  tenantId                String
+  clientId                String
+  planId                  String?
+  amount                  Decimal       @db.Decimal(12, 2)
+  currency                String        @default("INR")
+  method                  PaymentMethod
+  collectedByMembershipId String?
+  collectedAt             DateTime      @default(now())
+  status                  PaymentStatus @default(SUCCESS)
+  notes                   String?
+  receiptUrl              String?
+
+  tenant                  Tenant        @relation(fields: [tenantId], references: [id])
+  client                  Client        @relation(fields: [clientId], references: [id])
+  plan                    ClientPlan?   @relation(fields: [planId], references: [id])
+  collector               Membership?   @relation("PaymentCollector", fields: [collectedByMembershipId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, collectedAt])
+}
+
+model Notification {
+  id             String               @id @default(cuid())
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  tenantId       String
+  type           NotificationType
+  channel        NotificationChannel
+  status         NotificationStatus   @default(QUEUED)
+  payload        Json
+  templateId     String?
+  targetClientId String?
+  scheduleId     String?
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id])
+  targetClient   Client?              @relation("ClientNotifications", fields: [targetClientId], references: [id])
+  schedule       ClassSchedule?       @relation("ScheduleNotifications", fields: [scheduleId], references: [id])
+
+  @@index([tenantId, status])
+}
+
+model NotificationTemplate {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  tenantId  String
+  name      String
+  type      NotificationType
+  channel   NotificationChannel
+  subject   String?
+  body      String
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+}
+
+model FileObject {
+  id                  String        @id @default(cuid())
+  createdAt           DateTime      @default(now())
+  tenantId            String
+  ownerType           FileOwnerType
+  ownerId             String
+  path                String
+  mime                String
+  size                Int
+  signedExpirySeconds Int           @default(900)
+
+  tenant              Tenant        @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, path])
+  @@index([tenantId, ownerType])
+}
+
+model AuditLog {
+  id                 String       @id @default(cuid())
+  createdAt          DateTime     @default(now())
+  tenantId           String
+  actorMembershipId  String?
+  action             String
+  entity             String
+  entityId           String
+  metadata           Json?
+  ip                 String?
+  userAgent          String?
+
+  tenant             Tenant       @relation(fields: [tenantId], references: [id])
+  actor              Membership?  @relation(fields: [actorMembershipId], references: [id])
+
+  @@index([tenantId, createdAt])
+}
+
+model OtpToken {
+  id            String    @id @default(cuid())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  tenantId      String
+  email         String?
+  phone         String?
+  codeHash      String
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime?
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, email])
+  @@index([tenantId, phone])
+  @@index([tenantId, expiresAt])
+}
+
